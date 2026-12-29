@@ -75,7 +75,7 @@ function rankGraphSubstructures(question, triples, trainedModel=null){
   const bridge=triples.filter(x=>(x.o===t.s||x.s===t.o)&&(anchorNames.includes(x.s)||anchorNames.includes(x.o))).length;
   const heuristicScore=entityMatch*2.4+relationMatch*3.2+lexical*.25+anchor*1.5+intentMatch*2.8+Math.min(bridge,2)*.2; const fv=rankFeatures(question,t,triples); const learnedScore=fv.reduce((sum,v,i)=>sum+v*(trainedModel?.weights[i]||0),trainedModel?.bias||0); const score=trainedModel?learnedScore:heuristicScore;
   return {t,score,features:{entityMatch,relationMatch,lexical,bridge,intentMatch}};
- }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+ }).filter(x=>trainedModel||x.score>0).sort((a,b)=>b.score-a.score);
  if(!ranked.length)return {candidates:[],subgraph:[],anchors,relationWords,confidence:0,questionNodes:q,phraseNodes:requestedRelations,knowledgeNodes:anchorNames,intent};
  const topScore=ranked[0].score;
  const focused=ranked.filter(x=>x.score>=topScore*.72).slice(0,6);
