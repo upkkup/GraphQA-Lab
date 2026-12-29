@@ -85,7 +85,8 @@ function rankGraphSubstructures(question, triples, trainedModel=null){
 }
 function App(){
  const [triples,setTriples]=useState(starter),[tab,setTab]=useState('graph'),[search,setSearch]=useState('');
- const [graphSearch,setGraphSearch]=useState(''),[graphZoom,setGraphZoom]=useState(1);\n const [trainedModel,setTrainedModel]=useState(null),[trainingNotice,setTrainingNotice]=useState('');
+ const [graphSearch,setGraphSearch]=useState(''),[graphZoom,setGraphZoom]=useState(1);
+ const [trainedModel,setTrainedModel]=useState(null),[trainingNotice,setTrainingNotice]=useState('');
  const [selected,setSelected]=useState(null),[selectedEdge,setSelectedEdge]=useState(null),[showForm,setShowForm]=useState(false);
  const [editing,setEditing]=useState(null),[form,setForm]=useState({s:'',p:'',o:''}),[question,setQuestion]=useState('Where was Marie Curie born?'),[answer,setAnswer]=useState(null),[notice,setNotice]=useState('');
  const nodes=useMemo(()=>Array.from(new Set(triples.flatMap(t=>[t.s,t.o]))),[triples]);
