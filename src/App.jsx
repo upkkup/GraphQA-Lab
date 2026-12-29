@@ -17,14 +17,33 @@ const tokenize = v => norm(v).replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>
 const relationLexicon = {born_in:['born','birth','birthplace'],field:['field','fields','work','worked','specialty'],won:['won','award','awards','prize','received'],located_in:['located','location','where','situated'],collaborated_with:['collaborated','collaborate','worked','colleague'],part_of:['part','continent','belongs']};
 const softmax = scores => {const m=Math.max(...scores), ex=scores.map(s=>Math.exp(s-m)), sum=ex.reduce((a,b)=>a+b,0)||1; return ex.map(v=>v/sum);};
 function rankGraphSubstructures(question, triples){
- const q=tokenize(question), qs=new Set(q), entities=[...new Set(triples.flatMap(t=>[t.s,t.o]))];
- const anchors=entities.map(name=>({name,overlap:tokenize(name).filter(w=>qs.has(w)).length})).filter(x=>x.overlap).sort((a,b)=>b.overlap-a.overlap);
- const anchorNames=anchors.map(x=>x.name), relationWords=Object.entries(relationLexicon).filter(([,ws])=>ws.some(w=>tokenize(w).some(t=>qs.has(t)))).map(([p])=>p);
- const ranked=triples.map(t=>{const entityMatch=tokenize(t.s).filter(w=>qs.has(w)).length+tokenize(t.o).filter(w=>qs.has(w)).length; const relationMatch=relationWords.includes(t.p)?1:tokenize(t.p).filter(w=>qs.has(w)).length; const lexical=tokenize([t.s,t.p,t.o].join(' ')).filter(w=>qs.has(w)).length; const anchor=anchorNames.some(n=>n===t.s||n===t.o)?1:0; const wh=(qs.has('where')&&/(born|located|in)/.test(t.p))||(qs.has('who')&&/with/.test(t.p))?1:0; const bridge=triples.filter(x=>(x.o===t.s||x.s===t.o)&&(anchorNames.includes(x.s)||anchorNames.includes(x.o))).length; return {t,score:entityMatch*2.4+relationMatch*2.1+lexical*.35+anchor*1.3+wh*1.1+Math.min(bridge,2)*.45};}).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,12);
- if(!ranked.length)return {candidates:[],subgraph:[],anchors,relationWords,confidence:0,questionNodes:q,phraseNodes:relationWords,knowledgeNodes:[]};
- const probs=softmax(ranked.map(x=>x.score)); ranked.forEach((x,i)=>x.probability=probs[i]); const best=ranked[0].score, seeds=ranked.filter(x=>x.score>=Math.max(1,best*.58)).slice(0,6);
- const ids=new Set(seeds.map(x=>x.t.id)), aset=new Set(anchorNames); const subgraph=triples.filter(t=>ids.has(t.id)||((aset.has(t.s)||aset.has(t.o))&&seeds.some(x=>x.t.s===t.s||x.t.o===t.o))).slice(0,8);
- return {candidates:ranked,subgraph:subgraph.length?subgraph:seeds.map(x=>x.t),anchors,relationWords,confidence:ranked[0].probability,questionNodes:q,phraseNodes:relationWords,knowledgeNodes:anchorNames};
+ const q=tokenize(question), qs=new Set(q);
+ const stop=new Set(['where','was','were','is','are','the','a','an','in','on','at','of','to','for','did','does','do','which','what','who','when','how','and','or','with','work','worked']);
+ const contentTokens=new Set(q.filter(w=>!stop.has(w)));
+ const entities=[...new Set(triples.flatMap(t=>[t.s,t.o]))];
+ const anchors=entities.map(name=>{const terms=tokenize(name).filter(w=>!stop.has(w));const overlap=terms.filter(w=>contentTokens.has(w)).length;return {name,overlap,total:terms.length};}).filter(x=>x.overlap>=Math.min(2,x.total)&&x.overlap>0).sort((a,b)=>b.overlap-a.overlap);
+ const anchorNames=anchors.map(x=>x.name);
+ const relationWords=Object.entries(relationLexicon).filter(([,ws])=>ws.some(w=>tokenize(w).some(t=>contentTokens.has(t)))).map(([p])=>p);
+ const intent=qs.has('where')?'location':qs.has('who')?'person':qs.has('when')?'time':(qs.has('which')||qs.has('what'))?'attribute':'general';
+ const intentRelations={location:['born_in','located_in'],person:['collaborated_with'],attribute:['field','won'],time:[],general:[]};
+ const requestedRelations=relationWords.length?relationWords:intentRelations[intent];
+ const ranked=triples.map(t=>{
+  const sTerms=tokenize(t.s).filter(w=>!stop.has(w)),oTerms=tokenize(t.o).filter(w=>!stop.has(w));
+  const entityMatch=sTerms.filter(w=>contentTokens.has(w)).length+oTerms.filter(w=>contentTokens.has(w)).length;
+  const relationMatch=requestedRelations.includes(t.p)?1:0;
+  const lexical=tokenize([t.s,t.p,t.o].join(' ')).filter(w=>contentTokens.has(w)).length;
+  const anchor=(anchorNames.includes(t.s)||anchorNames.includes(t.o))?1:0;
+  const intentMatch=intentRelations[intent]?.includes(t.p)?1:0;
+  const bridge=triples.filter(x=>(x.o===t.s||x.s===t.o)&&(anchorNames.includes(x.s)||anchorNames.includes(x.o))).length;
+  const score=entityMatch*2.4+relationMatch*3.2+lexical*.25+anchor*1.5+intentMatch*2.8+Math.min(bridge,2)*.2;
+  return {t,score,features:{entityMatch,relationMatch,lexical,bridge,intentMatch}};
+ }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+ if(!ranked.length)return {candidates:[],subgraph:[],anchors,relationWords,confidence:0,questionNodes:q,phraseNodes:requestedRelations,knowledgeNodes:anchorNames,intent};
+ const topScore=ranked[0].score;
+ const focused=ranked.filter(x=>x.score>=topScore*.72).slice(0,6);
+ const probs=softmax(focused.map(x=>x.score));focused.forEach((x,i)=>x.probability=probs[i]);
+ const subgraph=focused.map(x=>x.t);
+ return {candidates:focused,subgraph,anchors,relationWords:requestedRelations,confidence:focused[0].probability,questionNodes:q,phraseNodes:requestedRelations,knowledgeNodes:anchorNames,intent};
 }
 function App(){
  const [triples,setTriples]=useState(starter),[tab,setTab]=useState('graph'),[search,setSearch]=useState('');
@@ -43,7 +62,7 @@ function App(){
  const edit=t=>{setEditing(t.id);setForm({s:t.s,p:t.p,o:t.o});setShowForm(true);};
  const remove=id=>{setTriples(ts=>ts.filter(t=>t.id!==id));if(selectedEdge===id)setSelectedEdge(null);setNotice('Triple removed. Graph synchronized.');};
  const exportAs=kind=>{let body='',mime='text/plain',ext=kind;if(kind==='json'){body=JSON.stringify(triples.map(({s,p,o})=>({subject:s,predicate:p,object:o})),null,2);mime='application/json';}else if(kind==='csv'){body='subject,predicate,object\n'+triples.map(t=>[t.s,t.p,t.o].map(v=>'"'+v.replace(/"/g,'""')+'"').join(',')).join('\n');mime='text/csv';}else{body=triples.map(t=>'<'+t.s.replace(/ /g,'_')+'> <'+t.p+'> "'+t.o+'".').join('\n');ext='ttl';mime='text/turtle';}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download='graphqa-triples.'+ext;a.click();URL.revokeObjectURL(a.href);};
- const ask=()=>{if(!question.trim()){setAnswer({text:'Enter a question to search the knowledge graph.',facts:[]});return;}const result=rankGraphSubstructures(question,triples);if(!result.candidates.length){setAnswer({text:'No matching graph substructure was found. Try an entity name or relationship from the knowledge base.',facts:[],analysis:result});return;}const facts=result.subgraph;const top=result.candidates[0].t;setAnswer({text:'The graph indicates: '+top.s+' '+top.p.replace(/_/g,' ')+' '+top.o+'.',facts,analysis:result});};
+ const ask=()=>{if(!question.trim()){setAnswer({text:'Enter a question to search the knowledge graph.',facts:[]});return;}const result=rankGraphSubstructures(question,triples);if(!result.candidates.length){setAnswer({text:'No matching graph substructure was found. Try an entity name or relationship from the knowledge base.',facts:[],analysis:result});return;}const facts=result.subgraph;const top=result.candidates[0].t;const values=[...new Set(facts.map(t=>t.o))];const answerText=result.intent==='attribute'?'The graph indicates: '+values.join(' and ')+'.':'The graph indicates: '+top.s+' '+top.p.replace(/_/g,' ')+' '+top.o+'.';setAnswer({text:answerText,facts,analysis:result});};
  const loadExample=()=>{setTriples(starter);setSelected(null);setSelectedEdge(null);setNotice('Example knowledge graph restored.');};
  return <div className="app">
   <header className="topbar"><div className="brand"><div className="brandmark"><Network size={22}/></div><div><b>GraphQA <span>Lab</span></b><small>Knowledge graph question answering</small></div></div><div className="top-actions"><span className="status"><i/> Knowledge base active</span><button className="btn ghost" onClick={()=>exportAs('json')}><Download size={16}/> Export triples</button></div></header>
