@@ -42,8 +42,8 @@ function rankGraphSubstructures(question, triples){
  const topScore=ranked[0].score;
  const focused=ranked.filter(x=>x.score>=topScore*.72).slice(0,6);
  const probs=softmax(focused.map(x=>x.score));focused.forEach((x,i)=>x.probability=probs[i]);
- const subgraph=focused.map(x=>x.t);
- return {candidates:focused,subgraph,anchors,relationWords:requestedRelations,confidence:focused[0].probability,questionNodes:q,phraseNodes:requestedRelations,knowledgeNodes:anchorNames,intent};
+ const relationFocused=requestedRelations.length?focused.filter(x=>requestedRelations.includes(x.t.p)):focused; const selected=relationFocused.length?relationFocused:focused; const subgraph=selected.map(x=>x.t);
+ return {candidates:selected,subgraph,anchors,relationWords:requestedRelations,confidence:selected[0].probability,questionNodes:q,phraseNodes:requestedRelations,knowledgeNodes:anchorNames,intent};
 }
 function App(){
  const [triples,setTriples]=useState(starter),[tab,setTab]=useState('graph'),[search,setSearch]=useState('');
